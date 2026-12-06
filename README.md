@@ -121,6 +121,14 @@ Velora-Parfum/
 - MySQL or a compatible database environment
 - A modern browser with WebGL support for the 3D presentation
 
+### Hosting configuration
+
+Use PHP with PDO MySQL and a dedicated MySQL or MariaDB database. Export the variables listed in `.env.example` through your hosting control panel or PHP process environment. The application reads process variables with `getenv()`; it does not load an `.env` file automatically. Use a least-privileged database user and keep its password in the host's secret settings. Import `database/schema.sql` into the database and add synthetic catalog records before a public demo.
+
+Keep the Composer vendor directory, configuration files, SQL schema, development tools, and documentation outside the publicly accessible paths in your web server configuration. Keep SMTP credentials and OAuth configuration on the server. Enable Stripe integrations only with test credentials for a portfolio demo. The PHP application requires a server runtime and a database, so GitHub Pages can host its documentation only.
+
+The included [visual QA screenshots](docs/visual-qa/) show the original browser QA capture. For a fresh installation, verify catalog access, login and registration, cart and checkout against an isolated database before sharing a demo.
+
 ### Local setup
 
 ```bash
