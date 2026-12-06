@@ -1,0 +1,75 @@
+name: Storefront database QA
+
+on:
+  push:
+    branches:
+      - portfolio/deployment-readiness
+
+permissions:
+  contents: read
+
+jobs:
+  storefront:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      database:
+        image: mariadb:11.4
+        env:
+          MARIADB_RANDOM_ROOT_PASSWORD: "1"
+          MARIADB_DATABASE: velora_ci
+          MARIADB_USER: portfolio_ci
+          MARIADB_PASSWORD: portfolio_ci_only
+        ports:
+          - 33306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 33306
+      DB_DATABASE: velora_ci
+      DB_USERNAME: portfolio_ci
+      DB_PASSWORD: portfolio_ci_only
+
+    steps:
+      - name: Check out the review branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install and audit Composer dependencies
+        run: |
+          composer install --no-interaction --prefer-dist --no-progress
+          composer audit --locked
+
+      - name: Load the schema and add a synthetic product
+        run: |
+          export MYSQL_PWD="$DB_PASSWORD"
+          mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USERNAME" "$DB_DATABASE" < database/schema.sql
+          mysql -h "$DB_HOST" -P "$DB_PORT" -u "$DB_USERNAME" "$DB_DATABASE" <<'SQL'
+          INSERT INTO brands (id, name) VALUES (1, 'Portfolio QA');
+          INSERT INTO products (id, brand_id, name, slug) VALUES (1, 1, 'QA Fragrance', 'qa-fragrance');
+          INSERT INTO product_variants (id, product_id, size_ml, price, stock) VALUES (1, 1, 50, 15.00, 5);
+          SQL
+
+      - name: Verify storefront and database-backed guest cart
+        run: |
+          set -euo pipefail
+          php -S 127.0.0.1:8888 > /tmp/velora-ci-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          base=http://127.0.0.1:8888
+          curl -fsS --retry 5 --retry-connrefused "$base/" > /tmp/velora-home.html
+          grep -q 'A Presence Beyond Fragrance' /tmp/velora-home.html
+          curl -fsS "$base/login.php" > /tmp/velora-login.html
+          grep -q 'id="login-form"' /tmp/velora-login.html
+          curl -fsS "$base/api/storefront-products.php?q=QA%20Fragrance" |
+            php -r '$j=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR); exit(($j["success"] && $j["data"][0]["name"]==="QA Fragrance") ? 0 : 1);'
+          curl -fsS -c /tmp/velora-ci-cookie -H 'Content-Type: application/json' --data '{"variant_id":1,"quantity":2}' "$base/api/cart.php" > /tmp/velora-cart-add.json
+          curl -fsS -b /tmp/velora-ci-cookie "$base/api/cart.php" |
+            php -r '$j=json_decode(stream_get_contents(STDIN),true,512,JSON_THROW_ON_ERROR); exit(($j["success"] && (int)$j["data"][0]["quantity"]===2 && $j["data"][0]["product_name"]==="QA Fragrance") ? 0 : 1);'
+          echo 'PASS: homepage, login form, MariaDB catalog search, and guest cart persistence.'
