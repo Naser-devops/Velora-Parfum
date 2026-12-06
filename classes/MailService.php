@@ -4,15 +4,20 @@ use PHPMailer\PHPMailer\PHPMailer;
 
 class MailService
 {
-    private array $config;
+    private ?array $config;
 
     public function __construct()
     {
-        $this->config = require __DIR__ . '/../config/mail.php';
+        $configPath = __DIR__ . '/../config/mail.php';
+        $this->config = is_file($configPath) ? require $configPath : null;
     }
 
     public function sendOtp(string $email, string $otp): bool
     {
+        if ($this->config === null) {
+            return false;
+        }
+
         if (!class_exists(PHPMailer::class)) {
             error_log('OTP email was not sent: install the project Composer dependencies first.');
             return false;
@@ -111,6 +116,10 @@ HTML;
 
     public function sendPasswordReset(string $email, string $resetLink): bool
     {
+        if ($this->config === null) {
+            return false;
+        }
+
         if (!class_exists(PHPMailer::class)) {
             error_log('Password reset email was not sent: install the project Composer dependencies first.');
             return false;
@@ -168,6 +177,10 @@ HTML;
         int $orderId,
         string $amount
     ): bool {
+        if ($this->config === null) {
+            return false;
+        }
+
         if (!class_exists(PHPMailer::class)) {
             error_log('Order confirmation email was not sent: install the project Composer dependencies first.');
             return false;
